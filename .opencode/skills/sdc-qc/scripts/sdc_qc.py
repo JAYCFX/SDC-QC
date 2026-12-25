@@ -260,8 +260,20 @@ def render_markdown_report(meta, ann, findings):
     L.append("## 3. 已知 bug 模式命中")
     L.append("")
     if matched_kb:
+        ## aggregate by (severity, message) so a single root cause does not
+        ## flood the report with repeated lines, showing count + distinct sources
+        agg = {}
         for sev, msg, src in matched_kb:
-            L.append(f"- [{sev}] {msg}  @ `{src}`")
+            agg.setdefault((sev, msg), []).append(src)
+        for (sev, msg), srcs in sorted(agg.items(), key=lambda kv: -len(kv[1])):
+            distinct = sorted(set(srcs))
+            if len(distinct) > 6:
+                shown = ", ".join("`%s`" % s for s in distinct[:6])
+                more = " +%d more" % (len(distinct) - 6)
+            else:
+                shown = ", ".join("`%s`" % s for s in distinct)
+                more = ""
+            L.append(f"- [{sev}] {msg}  ×{len(srcs)} @ {shown}{more}")
     else:
         L.append("未命中已知 bug 模式。")
     L.append("")
