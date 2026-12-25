@@ -1,0 +1,4 @@
+chore: restructure into OpenCode skill layout (.opencode/skills/sdc-qc)
+
+Move SKILL.md to the skill root and scripts under the skill dir so the repo
+is directly mountable as an OpenCode skill, matching fc-pr-guide layout.

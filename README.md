@@ -79,14 +79,17 @@ footer 按"缺文件"与"没 set"分类，一眼看出要补哪里。
 ## 组件
 
 ```
-scripts/
-  sdc_eval_expand.tcl       # 求值展开器（主入口）
-  sdc_tool_stub.tcl         # 工具命令 stub（get_pins/get_clocks/all_clocks...）
-  sdc_profile.example.tcl   # profile 模板（flow 输入 + 缺失 proc 补丁）
-  sdc_qc.py                 # 质量校验器
-references/
+.opencode/skills/sdc-qc/
   SKILL.md                  # 作为 OpenCode skill 使用的完整工作流说明
+  scripts/
+    sdc_eval_expand.tcl       # 求值展开器（主入口）
+    sdc_tool_stub.tcl         # 工具命令 stub（get_pins/get_clocks/all_clocks...）
+    sdc_profile.example.tcl   # profile 模板（flow 输入 + 缺失 proc 补丁）
+    sdc_qc.py                 # 质量校验器
 ```
+
+本仓库同时是一个 OpenCode skill：克隆/软链到工作区 `.opencode/skills/` 后，
+助手就能按 `SKILL.md` 的工作流自动执行 SDC 质量检查（`autoinvoke: true`）。
 
 ## 已知 bug 模式（本项目实战发现）
 
