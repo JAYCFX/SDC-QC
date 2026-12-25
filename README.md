@@ -29,19 +29,19 @@ SDC-QC 的做法：**在 tclsh 里真正把脚本跑一遍**（工具命令全�
 
 ```bash
 # 1. 生成一个 project profile（flow 输入 + 缺失 proc 的补丁），见
-#    scripts/sdc_profile.example.tcl，照抄改值即可
-cp scripts/sdc_profile.example.tcl myproj.profile.tcl
+#    .opencode/skills/sdc-qc/scripts/sdc_profile.example.tcl，照抄改值即可
+cp .opencode/skills/sdc-qc/scripts/sdc_profile.example.tcl myproj.profile.tcl
 
 # 2. 求值展开 → 产出 <entry>.evaluated.sdc
-tclsh scripts/sdc_eval_expand.tcl \
+tclsh .opencode/skills/sdc-qc/scripts/sdc_eval_expand.tcl \
       -entry <constraints>/<top>.func.tcl \
       -profile myproj.profile.tcl \
       -out myproj.evaluated.sdc
 
 # 3. 质量校验（不修改文件）
-python3 scripts/sdc_qc.py myproj.evaluated.sdc
-python3 scripts/sdc_qc.py myproj.evaluated.sdc --json
-python3 scripts/sdc_qc.py myproj.evaluated.sdc --patterns extra_bugs.tsv
+python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc
+python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc --json
+python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc --patterns extra_bugs.tsv
 ```
 
 ## 产出文件（`*.evaluated.sdc`）
@@ -87,9 +87,8 @@ footer 按"缺文件"与"没 set"分类，一眼看出要补哪里。
     sdc_profile.example.tcl   # profile 模板（flow 输入 + 缺失 proc 补丁）
     sdc_qc.py                 # 质量校验器
 ```
-
-本仓库同时是一个 OpenCode skill：克隆/软链到工作区 `.opencode/skills/` 后，
-助手就能按 `SKILL.md` 的工作流自动执行 SDC 质量检查（`autoinvoke: true`）。
+本仓库同时是一个 OpenCode skill：克隆或者软链到工作区的 `.opencode/skills/`
+下后，助手就能按 `SKILL.md` 的工作流自动执行 SDC 质量检查（`autoinvoke: true`）。
 
 ## 已知 bug 模式（本项目实战发现）
 
