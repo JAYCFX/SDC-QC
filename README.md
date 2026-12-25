@@ -105,6 +105,27 @@ if {[file exists $__SDCQC_LUT]} { source $__SDCQC_LUT }
 > 若你的 flow 传全名（如 `ss_0p99v_125c`）会被归到 ss 查表。这是真实项目约定，
 > 不是 bug；换 corner 时留意。
 
+## 真实工程样例（examples/cs32k782_top/）
+
+一个完整的真实约束工程（CS32K782 TOP，`OPT_STAGE=fc` / `corner=ss`），
+用来演示对真实多文件 + 变量 + proc 约束跑完整检查：
+
+```bash
+bash .opencode/skills/sdc-qc/scripts/sdc_qc_run.sh \
+     -entry   examples/cs32k782_top/cs32k782_top.func.tcl \
+     -profile examples/cs32k782_top/cs32k782_top.profile.tcl
+# -> examples/cs32k782_top/qc/ 下生成 evaluated.sdc + qc.md（qc/ 不进版本库）
+```
+
+已知结论（`OPT_STAGE=fc` / `corner=ss` / `TIMING_CHK=IO`）：
+- 2354 条展开命令，0 unresolved
+- **FAIL 5**：`set_case_analysis static` ×3（case.tcl:178/184/211）、
+  `set_false_path -from -to`（timing_excep.tcl:10，stub 空集合所致）、
+  **负 uncertainty −19.875**（func.tcl:154，`105M/2 − 35M` 公式为负）
+- **WARN 42**：qspi/xspi/JTAG 的 `-min -2` 等负 IO delay（接口 hold 裕度，预期）
+
+profile 里的 `__SDCQC_LUT` 是绝对路径，clone 后按你本机位置改一行即可。
+
 ## 标准化报告（`*.qc.md`）
 
 `sdc_qc_run.sh` 一次跑完展开 + 校验，把**检查意见和结果打包成一个文件**，
@@ -166,7 +187,8 @@ footer 按"缺文件"与"没 set"分类，一眼看出要补哪里。
     sdc_profile.example.tcl   # profile 模板（flow 输入 + 缺失 proc 补丁）
     sdc_qc.py                 # 质量校验器 + `--report` 标准化报告生成
 examples/lut/                 # 真实 LUT 参考实现（proc + 查表）
-examples/regression/          # 回归样例（干净 PASS 版 entry + profile）
+examples/regression/          # 最小回归样例（干净 PASS 版 entry + profile）
+examples/cs32k782_top/        # 真实工程样例（完整约束集 + 项目 profile）
 ```
 本仓库同时是一个 OpenCode skill：克隆或者软链到工作区的 `.opencode/skills/`
 下后，助手就能按 `SKILL.md` 的工作流自动执行 SDC 质量检查（`autoinvoke: true`）。
