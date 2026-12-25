@@ -37,10 +37,11 @@ flow 会注入但约束脚本里从不 `set` 的输入，必须显式给出，�
 
 ```tcl
 set OPT_STAGE fc            ;# 决定 period_margin / cts_skew
-set corner ss_0p99v_125c    ;# 决定 LUT 查表
+set corner ss               ;# 决定 LUT 查表（用短名：ss/wc/ff/ml...）
 set AON_TOP_HIER u_aon/     ;# 层级常量
-# 缺失 proc（文件不在工作区）在此补丁：
-proc interpolate_lut {dt ct lut} { return [list 0.05 0.02] }
+# 缺失的 LUT proc：加载本仓库 examples/lut/ 的真实实现（拦截 source 兼容
+# 其内部 "source -e -v"，quiet 模式不污染输出）：
+source $SDCQC_ROOT/examples/lut/proc_obtain_max_tran_uncertainty_from_LUT.tcl
 ```
 
 **铁律**：不要为了"跑通"而猜数值。给不出正确答案的项宁可留空，让它在

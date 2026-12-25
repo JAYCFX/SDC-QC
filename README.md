@@ -44,6 +44,29 @@ python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc --json
 python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc --patterns extra_bugs.tsv
 ```
 
+## 真实 LUT 数据（examples/lut/）
+
+约束脚本常依赖 `proc_obtain_max_tran_uncertainty_from_LUT.tcl`（+ `lut.tcl`），
+但文件不在工作区——这是之前 `#@@ MISSING-SOURCE` 的根源。本仓库把它作为
+**参考实现** 放进 `examples/lut/`：
+
+- `proc_obtain_max_tran_uncertainty_from_LUT.tcl` — 定义 `select_lut_array_name` /
+  `interpolate_lut`，并自带 `common_corner_params`（tc/ss/ff/ml/... 短名）
+- `lut.tcl` — 9T/12T 的 setup/hold margin 查表数组
+
+profile 里通过 **求值器的拦截 source** 加载它即可（拦截器吞掉内部工具语法
+`source -e -v`），corner 查表全走真实数值，不再用占位：
+
+```tcl
+# profile 里：
+set __SDCQC_LUT /path/to/SDC-QC/examples/lut/proc_obtain_max_tran_uncertainty_from_LUT.tcl
+if {[file exists $__SDCQC_LUT]} { source $__SDCQC_LUT }
+```
+
+> 注意：`select_lut_array_name` 按**短名**（`ss`/`wc`/`ff`…）映射 LUT 数组，
+> 若你的 flow 传全名（如 `ss_0p99v_125c`）会被归到 ss 查表。这是真实项目约定，
+> 不是 bug；换 corner 时留意。
+
 ## 产出文件（`*.evaluated.sdc`）
 
 - 每行都是**求值后的真实 SDC 命令**，无 `set`、无 `${var}`；
@@ -86,6 +109,7 @@ footer 按"缺文件"与"没 set"分类，一眼看出要补哪里。
     sdc_tool_stub.tcl         # 工具命令 stub（get_pins/get_clocks/all_clocks...）
     sdc_profile.example.tcl   # profile 模板（flow 输入 + 缺失 proc 补丁）
     sdc_qc.py                 # 质量校验器
+examples/lut/                 # 真实 LUT 参考实现（proc + 查表）
 ```
 本仓库同时是一个 OpenCode skill：克隆或者软链到工作区的 `.opencode/skills/`
 下后，助手就能按 `SKILL.md` 的工作流自动执行 SDC 质量检查（`autoinvoke: true`）。

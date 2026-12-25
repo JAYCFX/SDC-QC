@@ -36,17 +36,31 @@ set AON_TOP_HIER     u_aon/
 set SYSCTRL_TOP_HIER u_sysctrl/
 
 ## ---- 3. procs from missing files -----------------------------------------
-## Typical case: the corner/LUT proc file lives outside the SDC directory.
-## Rather than letting the evaluator fail, reimplement the contract here and
-## the numbers stay real. If you cannot, leave it out - the run will flag the
-## command in #@@ ERROR and put a greppable placeholder in the value.
-if {[llength [info commands select_lut_array_name]] == 0} {
-    proc select_lut_array_name {corner tech} { return "lut_9T" }
+## The canonical implementation is shipped in this repo under examples/lut/:
+##   proc_obtain_max_tran_uncertainty_from_LUT.tcl   (+ lut.tcl)
+## It defines select_lut_array_name / interpolate_lut and sets
+## common_corner_params for real corners (tc/ss/ff/ml/... short names).
+##
+## Load it through the evaluator's intercepting source (which tolerates the
+## internal "source -e -v" tool syntax). A profile is sourced in quiet mode,
+## so nothing from this file leaks into the flattened output.
+## FIXME: point this at your checkout of SDC-QC (or your project's copy):
+set __SDCQC_LUT /home/fangxiang/AI/SDC-QC/examples/lut/proc_obtain_max_tran_uncertainty_from_LUT.tcl
+if {[file exists $__SDCQC_LUT]} {
+    source $__SDCQC_LUT
+} else {
+    ## Copy your project's real LUT proc path into $__SDCQC_LUT above, or
+    ## rely on the fallbacks below - the evaluator will then mark every
+    ## margin as ASSUMED so nothing is silently wrong.
+    if {[llength [info commands select_lut_array_name]] == 0} {
+        proc select_lut_array_name {corner tech} { return "lut_9T" }
+    }
+    if {[llength [info commands interpolate_lut]] == 0} {
+        proc interpolate_lut {dt ct lut} { return [list 0.05 0.02] }
+    }
+    set common_corner_params [dict create ss [dict create F 1.0 max_trans 5.0]]
 }
-if {[llength [info commands interpolate_lut]] == 0} {
-    ## return {setup_margin hold_margin}
-    proc interpolate_lut {dt ct lut} { return [list 0.05 0.02] }
-}
+unset __SDCQC_LUT
 
 ## ---- 4. deliberate deviations --------------------------------------------
 ## Example: the workspace LUT does not cover this corner yet.

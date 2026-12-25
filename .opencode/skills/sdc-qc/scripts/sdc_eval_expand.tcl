@@ -126,45 +126,6 @@ if {[info exists ::sdce_opt(design)]} {
 set ::sdce_clocks {}
 source [file join $::sdce_self sdc_tool_stub.tcl]
 
-## profile comes after the stub layer so it can override any stub
-if {[info exists ::sdce_opt(profile)]} {
-    if {![file isfile $::sdce_opt(profile)]} { sdce_die "profile not found: $::sdce_opt(profile)" }
-    source $::sdce_opt(profile)
-    __assume profile [file tail $::sdce_opt(profile)] "project profile sourced before the entry; values it sets are the caller's, not guessed"
-} else {
-    __assume profile "(none)" "no profile given: missing procs/files are stubbed blindly -> check #@@ ERROR lines"
-}
-
-## -var overrides win over both
-foreach kv $::sdce_vars {
-    set eq [string first "=" $kv]
-    if {$eq < 1} { sdce_die "-var needs NAME=VALUE, got: $kv" }
-    set n [string range $kv 0 [expr {$eq - 1}]]
-    set v [string range $kv [expr {$eq + 1}] end]
-    set ::$n $v
-    __watch $n "given on command line (-var)"
-}
-
-## re-label watched keys actually set by the profile (value differs from the
-## driver's own default) so the footer does not misattribute them
-foreach k [dict keys $::sdce_watch] {
-    if {[info exists ::sdce_opt(profile)] && [info exists ::$k]} {
-        set d ""
-        switch -- $k {
-            OPT_STAGE             { set d dc }
-            TIMING_CHK            { set d IO }
-            sdc_mode              { set d func }
-            RTL_DFT               { set d 0 }
-            DESIGN_NAME           { set d "" }
-            corner                { set d "" }
-            synopsys_program_name { set d dc_shell }
-        }
-        if {[set ::$k] ne $d} {
-            __watch $k "set by profile [file tail $::sdce_opt(profile)]"
-        }
-    }
-}
-
 ## ------------------------------------------- output + silencing of script IO ---
 set out_fd [open $out_name w]
 
@@ -285,6 +246,28 @@ rename ::source ::sdce_orig_source
 proc source {args} {
     set target [lindex $args end]
 
+    ## quiet mode: profile construction (flow inputs, proc patches, LUT files).
+    ## execute for side effects only - no SOURCE banner, no capture.
+    if {[info exists ::sdce_quiet_source] && $::sdce_quiet_source} {
+        set saved_src $::sdce_cur_src
+        set saved_lin $::sdce_cur_lin
+        set ::sdce_cur_src $target
+        set fd [open $target r]
+        set txt [read $fd]
+        close $fd
+        set base [file dirname $target]
+        regsub -all {\[file dirname \[file normalize \[info script\]\]\]} $txt $base txt
+        regsub -all {\[file normalize \[info script\]\]} $txt $target txt
+        set txt [__escape_busidx $txt]
+        foreach rec [__split_commands $txt] {
+            set ::sdce_cur_lin [lindex $rec 0]
+            catch {uplevel #0 [lindex $rec 1]}
+        }
+        set ::sdce_cur_src $saved_src
+        set ::sdce_cur_lin $saved_lin
+        return ""
+    }
+
     ## [info script] inside the sourced text refers to the file being sourced;
     ## at eval time it would refer to this driver, so substitute the caller's
     ## directory textually (the scripts use it only to build sibling paths).
@@ -368,6 +351,51 @@ proc __short_src {} {
 foreach c $::sdce_captured {
     if {[llength [info commands ::$c]] > 0} { rename ::$c ::sdce_orig_$c }
     interp alias {} ::$c {} __capture $c
+}
+
+## ---- profile: load AFTER the intercepting source is installed ---------------
+## A profile may itself source tool-flavoured files (e.g. the LUT proc file
+## whose internal source uses -e/-v). Quiet mode keeps profile internals out
+## of the flattened output; the intercepting source handles -e/-v via
+## 'lindex $args end'.
+if {[info exists ::sdce_opt(profile)]} {
+    if {![file isfile $::sdce_opt(profile)]} { sdce_die "profile not found: $::sdce_opt(profile)" }
+    set ::sdce_quiet_source 1
+    source $::sdce_opt(profile)
+    unset ::sdce_quiet_source
+    __assume profile [file tail $::sdce_opt(profile)] "project profile sourced before the entry; values it sets are the caller's, not guessed"
+} else {
+    __assume profile "(none)" "no profile given: missing procs/files are stubbed blindly -> check #@@ ERROR lines"
+}
+
+## -var overrides applied AFTER the profile so they always win
+foreach kv $::sdce_vars {
+    set eq [string first "=" $kv]
+    if {$eq < 1} { sdce_die "-var needs NAME=VALUE, got: $kv" }
+    set n [string range $kv 0 [expr {$eq - 1}]]
+    set v [string range $kv [expr {$eq + 1}] end]
+    set ::$n $v
+    __watch $n "given on command line (-var)"
+}
+
+## re-label watched keys actually set by the profile (value differs from the
+## driver's own default) so the footer does not misattribute them
+foreach k [dict keys $::sdce_watch] {
+    if {[info exists ::sdce_opt(profile)] && [info exists ::$k]} {
+        set d ""
+        switch -- $k {
+            OPT_STAGE             { set d dc }
+            TIMING_CHK            { set d IO }
+            sdc_mode              { set d func }
+            RTL_DFT               { set d 0 }
+            DESIGN_NAME           { set d "" }
+            corner                { set d "" }
+            synopsys_program_name { set d dc_shell }
+        }
+        if {[set ::$k] ne $d} {
+            __watch $k "set by profile [file tail $::sdce_opt(profile)]"
+        }
+    }
 }
 
 ## ---- header -----------------------------------------------------------------
