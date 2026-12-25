@@ -25,6 +25,24 @@ set_clock_uncertainty -setup [expr $setup_margin + $cts_skew + $jitter + $timing
 SDC-QC 的做法：**在 tclsh 里真正把脚本跑一遍**（工具命令全部 stub 成返回字符串），
 于是每个变量、每个表达式、每个 proc 都被求值到最终数字，输出里只剩 SDC 命令本身。
 
+## 你的待检查件放哪
+
+**待检查的约束（.tcl/.sdc）、profile、产物**都放在**你自己的约束工程目录**里，
+本仓库（SDC-QC）只装工具代码与参考实现，不含任何项目私有数据：
+
+```
+~/proj_xxx/constraints/
+├── top.func.tcl              # 待检查入口（-entry 指向这里）
+├── top.func.clock.tcl        # source 链兄弟文件
+├── myproj.profile.tcl        # 项目专属 profile（-profile）
+└── qc/
+    └── top.func.evaluated.sdc # 产物（-out，建议进 qc/ 存档）
+```
+
+使用时：`-entry ~/proj_xxx/constraints/top.func.tcl`，
+`-profile ~/proj_xxx/constraints/myproj.profile.tcl`，
+`-out ~/proj_xxx/constraints/qc/top.evaluated.sdc` 即可。
+
 ## 用法
 
 ```bash

@@ -10,6 +10,31 @@ metadata:
 把约束脚本**真正执行一遍**（tclsh + 工具命令 stub），让每个变量/表达式/proc
 都变成最终数值，然后做数值与语义校验。原始约束文件一字节不改。
 
+## 输入输出约定（先读这个）
+
+| 项 | 放哪 | 说明 |
+|----|------|------|
+| **待检查约束**（.tcl/.sdc，可多文件+变量+proc） | **你自己的约束工程目录**，如 `~/proj_xxx/constraints/` | 只需知道入口文件路径；**不要**拷进本 skill 仓库。`-entry` 指向它 |
+| **profile** `myproj.profile.tcl` | 与约束工程放一起（同目录或同级 `qc/`） | 含该项目专属的 flow 输入/corner/层级/LUT 路径，改动只在项目内 |
+| **产物** `*.evaluated.sdc` | 默认 entry 同目录；建议 `-out <proj>/qc/<name>.evaluated.sdc` | 扁平可 source SDC + QC 注解 |
+| **QC 报告** | 缺省屏幕输出；`--json` 拿结构化结果 | 不落盘也可 `tee` 到 `qc/` |
+| **本仓库 `examples/lut/`** | 只读参考 | 加载真实 LUT 的路径源，见 profile 段 |
+
+典型目录形态：
+
+```
+~/proj_xxx/constraints/
+├── top.func.tcl              # ← 待检查入口（-entry）
+├── top.func.clock.tcl        #   source 链里的兄弟文件
+├── myproj.profile.tcl        # ← 项目专属 profile（-profile）
+└── qc/
+    └── top.func.evaluated.sdc # ← 产物（-out），建议每次进 qc/ 存档
+```
+
+**铁律**：待检查件永远放你自己的项目里，`-entry` 指过去即可。本 skill 仓库
+（SDC-QC）只含工具代码与参考实现，不含任何项目的私有数据——这样升级工具、
+换项目、共享仓库都不会牵动你的原始约束。
+
 ## 命令速查
 
 ```bash
