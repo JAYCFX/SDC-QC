@@ -1,6 +1,8 @@
 # generated artifacts
 *.evaluated.sdc
 *.source_dump.sdc
+*.qc.md
+qc/
 __pycache__/
 *.pyc
 

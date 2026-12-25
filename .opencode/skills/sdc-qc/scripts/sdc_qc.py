@@ -11,7 +11,12 @@
 ## Usage:
 ##   python3 sdc_qc.py <flat.sdc>
 ##   python3 sdc_qc.py <flat.sdc> --json
+##   python3 sdc_qc.py <flat.sdc> --report <out.md> [--entry <entry.tcl>]
 ##   python3 sdc_qc.py <flat.sdc> --patterns <extra_table.tsv>
+##
+## --report: pack check opinions + results into ONE standardized Markdown
+##           file (summary, missing sources, ASSUMEs, ERRORs, STUBs, FAIL/
+##           WARN tables, known-bug hits, next actions).
 ##
 ## Checks
 ##   1. residual variables       $var / ${var} anywhere in a command line
@@ -60,7 +65,7 @@ NEG_WARN = {
 KNOWN_BUG_PATTERNS = [
     (re.compile(r"set_case_analysis\s+static\b"), "FAIL",
      "set_case_analysis accepts 0/1 only; 'static' is a stale RTL hook"),
-    (re.compile(r"set_case_analysis\s+(?!0\b|1\b)\S+"), "WARN",
+    (re.compile(r"set_case_analysis\s+(?!0\b|1\b|static\b)\S+"), "WARN",
      "set_case_analysis value is neither 0 nor 1"),
 ]
 
@@ -109,11 +114,185 @@ def split_provenance(line):
     return line, None
 
 
+def parse_annotations(lines):
+    """Extract #@@ annotations from a flattened SDC for the report summary."""
+    ann = {
+        "SOURCE":   [],   # (path)
+        "MISSING-SOURCE": [],  # (target, ref)
+        "ASSUME":   [],   # (item, value, reason)
+        "ERROR":    [],   # (location, msg)
+        "STUB":     [],   # (cmd, count@first)
+    }
+    clean = []          # dedup with (kind, key) while keeping order
+    seen = set()
+    for line in lines:
+        s = line.strip()
+        if not s.startswith("#@@ "):
+            continue
+        body = s[len("#@@ "):]
+        parts = body.split(None, 2)
+        kind = parts[0] if parts else ""
+        if kind == "SOURCE" and len(parts) >= 2:
+            key = ("SOURCE", parts[1])
+            if key not in seen:
+                seen.add(key); ann["SOURCE"].append((parts[1],))
+        elif kind == "MISSING-SOURCE" and len(parts) >= 2:
+            ## footer line: "#@@ MISSING-SOURCE <target> (referenced from f:l)"
+            target = parts[1]
+            ref = ""
+            m = re.search(r"\(referenced from (\S+:\d+)\)", body)
+            if m:
+                ref = m.group(1)
+            key = ("MISS", target)
+            if key not in seen:
+                seen.add(key); ann["MISSING-SOURCE"].append((target, ref))
+        elif kind == "ASSUME" and len(parts) >= 2:
+            ## footer line: "#@@ ASSUME  NAME = VALUE :: reason"
+            item = parts[1]
+            rest = parts[2] if len(parts) >= 3 else ""
+            m = re.match(r"^=\s*(.*?)\s*::\s*(.*)$", rest)
+            if m:
+                value, reason = m.group(1), m.group(2)
+            else:
+                value, reason = "", rest
+            key = ("ASSUME", item)
+            if key not in seen:
+                seen.add(key); ann["ASSUME"].append((item, value, reason))
+        elif kind == "ERROR" and len(parts) >= 2:
+            key = ("ERROR", parts[1], " ".join(parts[2:]))
+            if key not in seen:
+                seen.add(key); ann["ERROR"].append((parts[1], " ".join(parts[2:])))
+        elif kind == "STUB" and len(parts) >= 2:
+            key = ("STUB", parts[1])
+            if key not in seen:
+                seen.add(key); ann["STUB"].append((parts[1], " ".join(parts[2:])))
+    return ann
+
+
+def render_markdown_report(meta, ann, findings):
+    n_fail = sum(1 for x in findings if x[0] == "FAIL")
+    n_warn = sum(1 for x in findings if x[0] == "WARN")
+    verdict = "FAIL" if n_fail else ("WARN" if n_warn else "PASS")
+
+    L = []
+    L.append("# SDC-QC Report")
+    L.append("")
+    L.append(f"- 检查对象      : `{meta['sdc']}`")
+    L.append(f"- 入口          : `{meta.get('entry', '-')}`")
+    L.append(f"- 检查时间      : {meta.get('stamp', '-')}")
+    L.append(f"- 命令数        : {meta['commands']}  注解行 : {meta['annotations']}")
+    L.append(f"- **结论**      : **{verdict}**  (FAIL {n_fail} / WARN {n_warn})")
+    L.append("")
+
+    # 1. 展开摘要
+    L.append("## 1. 展开摘要")
+    L.append("")
+    L.append(f"- source 文件 : {len(ann['SOURCE'])}")
+    L.append(f"- 缺失 source : {len(ann['MISSING-SOURCE'])}")
+    L.append(f"- ASSUME      : {len(ann['ASSUME'])}")
+    L.append(f"- ERROR       : {len(ann['ERROR'])}")
+    L.append(f"- STUB        : {len(ann['STUB'])}")
+    if ann["MISSING-SOURCE"]:
+        L.append("")
+        L.append("### 缺失文件（工具/flow 运行时提供，本工作区没有）")
+        L.append("")
+        for t, ref in ann["MISSING-SOURCE"]:
+            L.append(f"- `{t}`  (引用于 {ref or '-'})")
+    if ann["ASSUME"]:
+        L.append("")
+        L.append("### ASSUME（求值器决定的输入值 / 占位）")
+        L.append("")
+        L.append("| 项 | 值 | 原因 |")
+        L.append("|---|---|---|")
+        for item, value, reason in ann["ASSUME"]:
+            L.append(f"| {item} | `{value}` | {reason} |")
+    if ann["ERROR"]:
+        L.append("")
+        L.append("### ERROR（未求值成功的命令，必须修）")
+        L.append("")
+        for loc, msg in ann["ERROR"]:
+            L.append(f"- `{loc}` — {msg}")
+    if ann["STUB"]:
+        L.append("")
+        L.append("### STUB（后端命令被 stub 替换，计数@首次使用）")
+        L.append("")
+        for c, info in sorted(ann["STUB"]):
+            L.append(f"- `{c}`  {info}")
+    L.append("")
+
+    # 2. 校验结果
+    L.append("## 2. 校验结果")
+    L.append("")
+    if not findings:
+        L.append("无 FAIL / WARN 项。")
+        L.append("")
+    else:
+        if n_fail:
+            L.append(f"### FAIL ({n_fail})")
+            L.append("")
+            L.append("| # | 检查 | 来源 | 命令 |")
+            L.append("|---|------|------|------|")
+            n = 0
+            for sev, msg, src, cmd in findings:
+                if sev != "FAIL":
+                    continue
+                n += 1
+                L.append(f"| {n} | {msg} | `{src}` | `{cmd[:60]}` |")
+            L.append("")
+        if n_warn:
+            L.append(f"### WARN ({n_warn})")
+            L.append("")
+            L.append("| # | 检查 | 来源 | 命令 |")
+            L.append("|---|------|------|------|")
+            n = 0
+            for sev, msg, src, cmd in findings:
+                if sev != "WARN":
+                    continue
+                n += 1
+                L.append(f"| {n} | {msg} | `{src}` | `{cmd[:60]}` |")
+            L.append("")
+
+    # 3. 已知 bug 模式
+    matched_kb = []
+    for sev, msg, src, cmd in findings:
+        if any(b in msg for b in ("set_case_analysis", "negative value", "residual")):
+            matched_kb.append((sev, msg, src))
+    L.append("## 3. 已知 bug 模式命中")
+    L.append("")
+    if matched_kb:
+        for sev, msg, src in matched_kb:
+            L.append(f"- [{sev}] {msg}  @ `{src}`")
+    else:
+        L.append("未命中已知 bug 模式。")
+    L.append("")
+
+    # 4. 待办与建议
+    L.append("## 4. 待办与建议")
+    L.append("")
+    if n_fail:
+        L.append("修复上面的 FAIL 项后重跑检查。常见动作：")
+        L.append("- 负值 uncertainty → 修来源表达式，不要取绝对值掩盖")
+        L.append("- `set_case_analysis static` → 改为 0/1")
+        L.append("- 空选项值 / 残留变量 → 看 #@@ ERROR 与 ASSUME，补 profile 或变量")
+        L.append("- 缺失 LUT 文件 → 用 examples/lut/ 或项目真实 LUT")
+    elif n_warn:
+        L.append("无 FAIL，但建议核对 WARN 项（尤其 IO delay 负值是否符合预期）。")
+    else:
+        L.append("全部通过。可直接 source 扁平 SDC 交付。")
+    L.append("")
+    return "\n".join(L)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sdc")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--report", metavar="FILE",
+                    help="write a standardized Markdown report (check opinions + "
+                         "results packaged in one file) instead of plain text")
+    ap.add_argument("--entry", default="",
+                    help="entry constraint script path, recorded in the report")
     ap.add_argument("--patterns", default=None,
                     help="extra table: TAB separated  regex\\tseverity\\tmessage")
     args = ap.parse_args()
@@ -125,10 +304,12 @@ def main():
     annotations = 0
     for i, line in enumerate(lines, 1):
         s = line.strip()
-        if not s or s.startswith("#"):
+        if not s:
             continue
         if s.startswith("#@@") or s.startswith("# ASSUME") or s.startswith("# ===="):
             annotations += 1
+            continue
+        if s.startswith("#"):
             continue
         cmd, prov = split_provenance(s)
         cmds.append((cmd, prov, i, s))
@@ -205,6 +386,22 @@ def main():
             "findings": [{"sev": a, "msg": b, "src": c, "cmd": d} for a, b, c, d in findings],
         }, ensure_ascii=False, indent=2))
         return
+
+    if args.report:
+        ann = parse_annotations(lines)
+        meta = {
+            "sdc": str(orig),
+            "entry": args.entry,
+            "stamp": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "commands": len(cmds),
+            "annotations": annotations,
+        }
+        report = render_markdown_report(meta, ann, findings)
+        rep = Path(args.report)
+        rep.parent.mkdir(parents=True, exist_ok=True)
+        rep.write_text(report, encoding="utf-8")
+        print(f"sdc_qc: report written -> {rep}   verdict={n_fail and 'FAIL' or (n_warn and 'WARN' or 'PASS')}")
+        sys.exit(1 if n_fail else 0)
 
     print(f"sdc_qc: {orig.name}  ({len(cmds)} SDC commands, {annotations} annotation lines)")
     print(f"  FAIL {n_fail:3d}   WARN {n_warn:3d}")

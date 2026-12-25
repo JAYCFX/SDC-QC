@@ -1,0 +1,14 @@
+feat: standardized QC report - check opinions + results in ONE file
+
+- sdc_qc.py: add --report <file> generating a fixed-format Markdown report
+  (header/verdict, expansion summary w/ missing sources + ASSUME table,
+  FAIL/WARN tables, known-bug hits, next actions). --entry records the
+  entry script path. Fix annotations counter (lines starting '#@@ ' were
+  skipped by the generic '#' guard) - now counts correctly. Dedup
+  MISSING-SOURCE / ASSUME entries; parse 'NAME = VALUE :: reason'.
+  set_case_analysis 'static' no longer double-reported (FAIL + WARN).
+- sdc_qc_run.sh: one-shot driver = expand + verify + package report,
+  fixed artifact naming <stem>.evaluated.sdc + <stem>.qc.md in <outdir>
+  (default <entry dir>/qc). exit 0 = PASS, 1 = FAIL.
+- examples/regression/: clean PASS demo entry + profile using the real LUT.
+- README/SKILL.md: document one-shot flow, report layout, artifact naming.

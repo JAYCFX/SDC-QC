@@ -38,20 +38,44 @@ metadata:
 ## 命令速查
 
 ```bash
-S=SDC-QC/scripts
+S=SDC-QC/.opencode/skills/sdc-qc/scripts
 
-# 求值展开：多文件+变量+proc → 扁平可 source SDC
+# 【推荐】一键标准化：展开 + 校验 + 打包成单个报告文件
+bash $S/sdc_qc_run.sh -entry <entry.tcl> -profile <p.tcl> [-outdir DIR] \
+                      [-design top] [-var NAME=VALUE]... [-strict]
+#   产物固定命名：
+#     <outdir>/<stem>.evaluated.sdc   扁平可 source SDC
+#     <outdir>/<stem>.qc.md           标准化 QC 报告（意见+结果一个文件）
+#   <outdir> 默认 <entry 目录>/qc
+#   exit 0 = PASS, 1 = FAIL
+
+# 分步执行
 tclsh $S/sdc_eval_expand.tcl -entry <entry.tcl> \
       [-out file.sdc] [-profile p.tcl] [-var NAME=VALUE]... [-design top]
 #   -profile:  flow 输入(OPT_STAGE/corner/层级) + 缺失 proc 的补丁定义
 #   -var:      一次性覆盖，同 profile 行
 #   -strict:   有 unresolved 命令则 exit 1
 
-# 质量校验（只读）
-python3 $S/sdc_qc.py file.evaluated.sdc
-python3 $S/sdc_qc.py file.evaluated.sdc --json        # 机器可读
-python3 $S/sdc_qc.py file.evaluated.sdc --patterns bug.tsv
+python3 $S/sdc_qc.py file.evaluated.sdc                     # 纯文本
+python3 $S/sdc_qc.py file.evaluated.sdc --json              # 机器可读
+python3 $S/sdc_qc.py file.evaluated.sdc \
+        --report file.qc.md --entry entry.tcl               # 标准化报告
+python3 $S/sdc_qc.py file.evaluated.sdc --patterns bug.tsv  # 额外 bug 表
 ```
+
+## 标准化报告（`*.qc.md`）
+
+一次检查只产出于**一个文件**，固定四段结构：
+
+| 段 | 内容 |
+|----|------|
+| 头部 | 检查对象 / 入口 / 时间 / 命令数 / **结论 PASS·WARN·FAIL** |
+| 1. 展开摘要 | source 数、缺失 source 清单、ASSUME 表（项=值+原因）、ERROR、STUB |
+| 2. 校验结果 | FAIL / WARN 明细表（检查项 + 出处 `f:line` + 命令） |
+| 3. 已知 bug 模式命中 | 命中的已知模式汇总 |
+| 4. 待办与建议 | 按结论给出的修复动作 |
+
+报告是审计与交接的唯一载体，不需要再贴屏幕输出。
 
 ## 完整工作流
 
@@ -92,6 +116,8 @@ tclsh sdc_eval_expand.tcl -entry cs32k782_top.func.tcl -profile myproj.profile.t
 ```bash
 python3 sdc_qc.py out.evaluated.sdc
 ```
+
+或直接用 `sdc_qc_run.sh` 一键跑（展开 + 校验 + 打包报告），见"命令速查"。
 
 FAIL 项逐个核：
 

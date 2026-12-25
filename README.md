@@ -36,14 +36,21 @@ SDC-QC 的做法：**在 tclsh 里真正把脚本跑一遍**（工具命令全�
 ├── top.func.clock.tcl        # source 链兄弟文件
 ├── myproj.profile.tcl        # 项目专属 profile（-profile）
 └── qc/
-    └── top.func.evaluated.sdc # 产物（-out，建议进 qc/ 存档）
+    ├── top.func.evaluated.sdc # 产物：扁平可 source SDC
+    └── top.func.qc.md         # 产物：标准化 QC 报告（意见+结果一个文件）
 ```
 
-使用时：`-entry ~/proj_xxx/constraints/top.func.tcl`，
-`-profile ~/proj_xxx/constraints/myproj.profile.tcl`，
-`-out ~/proj_xxx/constraints/qc/top.evaluated.sdc` 即可。
+使用时（一键）：
 
-## 用法
+```bash
+bash .opencode/skills/sdc-qc/scripts/sdc_qc_run.sh \
+     -entry   ~/proj_xxx/constraints/top.func.tcl \
+     -profile ~/proj_xxx/constraints/myproj.profile.tcl \
+     -outdir  ~/proj_xxx/constraints/qc
+# -> qc/top.func.evaluated.sdc + qc/top.func.qc.md, exit 0 = PASS
+```
+
+## 用法（分步）
 
 ```bash
 # 1. 生成一个 project profile（flow 输入 + 缺失 proc 的补丁），见
@@ -60,6 +67,19 @@ tclsh .opencode/skills/sdc-qc/scripts/sdc_eval_expand.tcl \
 python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc
 python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc --json
 python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc --patterns extra_bugs.tsv
+
+# 4. 打包成标准化报告（单个 .qc.md）
+python3 .opencode/skills/sdc-qc/scripts/sdc_qc.py myproj.evaluated.sdc \
+        --report myproj.qc.md --entry <constraints>/<top>.func.tcl
+```
+
+### 回归样例
+
+```bash
+bash .opencode/skills/sdc-qc/scripts/sdc_qc_run.sh \
+     -entry   examples/regression/entry.tcl \
+     -profile examples/regression/qctest.profile.tcl
+# -> examples/regression/qc/entry.evaluated.sdc + entry.qc.md, verdict PASS
 ```
 
 ## 真实 LUT 数据（examples/lut/）
@@ -84,6 +104,23 @@ if {[file exists $__SDCQC_LUT]} { source $__SDCQC_LUT }
 > 注意：`select_lut_array_name` 按**短名**（`ss`/`wc`/`ff`…）映射 LUT 数组，
 > 若你的 flow 传全名（如 `ss_0p99v_125c`）会被归到 ss 查表。这是真实项目约定，
 > 不是 bug；换 corner 时留意。
+
+## 标准化报告（`*.qc.md`）
+
+`sdc_qc_run.sh` 一次跑完展开 + 校验，把**检查意见和结果打包成一个文件**，
+固定四段：
+
+1. **头部** — 检查对象/入口/时间/命令数与注解行数/**结论 `PASS·WARN·FAIL`**
+2. **展开摘要** — source 数、缺失 source 清单、ASSUME 表（项|值|原因）、ERROR、STUB
+3. **校验结果** — FAIL / WARN 明细表（检查项 + 出处 `f:line` + 命令原文）
+4. **已知 bug 模式命中** + **待办与建议** — 按结论给出修复动作
+
+产物命名固定，不需要再额外贴屏幕输出：
+
+```
+<outdir>/<stem>.evaluated.sdc    扁平可 source SDC
+<outdir>/<stem>.qc.md            标准化 QC 报告
+```
 
 ## 产出文件（`*.evaluated.sdc`）
 
@@ -123,11 +160,13 @@ footer 按"缺文件"与"没 set"分类，一眼看出要补哪里。
 .opencode/skills/sdc-qc/
   SKILL.md                  # 作为 OpenCode skill 使用的完整工作流说明
   scripts/
+    sdc_qc_run.sh             # 一键驱动：展开 + 校验 + 打包报告（推荐入口）
     sdc_eval_expand.tcl       # 求值展开器（主入口）
     sdc_tool_stub.tcl         # 工具命令 stub（get_pins/get_clocks/all_clocks...）
     sdc_profile.example.tcl   # profile 模板（flow 输入 + 缺失 proc 补丁）
-    sdc_qc.py                 # 质量校验器
+    sdc_qc.py                 # 质量校验器 + `--report` 标准化报告生成
 examples/lut/                 # 真实 LUT 参考实现（proc + 查表）
+examples/regression/          # 回归样例（干净 PASS 版 entry + profile）
 ```
 本仓库同时是一个 OpenCode skill：克隆或者软链到工作区的 `.opencode/skills/`
 下后，助手就能按 `SKILL.md` 的工作流自动执行 SDC 质量检查（`autoinvoke: true`）。
