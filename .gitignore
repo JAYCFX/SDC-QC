@@ -1,0 +1,12 @@
+# generated artifacts
+*.evaluated.sdc
+*.source_dump.sdc
+__pycache__/
+*.pyc
+
+# editor
+*.swp
+.DS_Store
+
+# test scratch
+.tmp-sdcqc/

@@ -1,0 +1,103 @@
+# SDC-QC — SDC Quality Check Toolchain
+
+把"source 递归展开 + 变量求值 + 扁平化可 source SDC + 数值/语义校验"沉淀成一套
+可复用的 SDC 质量检查工具。原始约束一个字节都不改；产出的是**求值后的扁平
+SDC**，任何 dc_shell / pt_shell / fc_shell 都能直接 source。
+
+## 它解决什么问题
+
+约束文件通常是多文件 + 变量 + proc 的结构：
+
+```tcl
+set period_margin 0.85
+create_clock -name clk_pll0 -period [expr ${period_margin}*1000/303.0] ...   ;# → 2.80528 ns
+set_clock_uncertainty -setup [expr $setup_margin + $cts_skew + $jitter + $timing_margin] ...
+```
+
+问题：
+
+1. 工具在 `read_sdc` 时报"unable to resolve"，却从不告诉你**哪个变量**算出了
+   离谱的周期/余量；
+2. 变量从不在本工程里 `set`（由 flow/config 注入），人肉检查必漏；
+3. 有的文件不在工作区（`proc_obtain_max_tran_uncertainty_from_LUT.tcl`），缺
+   少后整条链静默坏掉。
+
+SDC-QC 的做法：**在 tclsh 里真正把脚本跑一遍**（工具命令全部 stub 成返回字符串），
+于是每个变量、每个表达式、每个 proc 都被求值到最终数字，输出里只剩 SDC 命令本身。
+
+## 用法
+
+```bash
+# 1. 生成一个 project profile（flow 输入 + 缺失 proc 的补丁），见
+#    scripts/sdc_profile.example.tcl，照抄改值即可
+cp scripts/sdc_profile.example.tcl myproj.profile.tcl
+
+# 2. 求值展开 → 产出 <entry>.evaluated.sdc
+tclsh scripts/sdc_eval_expand.tcl \
+      -entry <constraints>/<top>.func.tcl \
+      -profile myproj.profile.tcl \
+      -out myproj.evaluated.sdc
+
+# 3. 质量校验（不修改文件）
+python3 scripts/sdc_qc.py myproj.evaluated.sdc
+python3 scripts/sdc_qc.py myproj.evaluated.sdc --json
+python3 scripts/sdc_qc.py myproj.evaluated.sdc --patterns extra_bugs.tsv
+```
+
+## 产出文件（`*.evaluated.sdc`）
+
+- 每行都是**求值后的真实 SDC 命令**，无 `set`、无 `${var}`；
+- 行尾保留出处注释：`create_clock ... ;# clock.tcl:35`；
+- `#@@` 开头的行是 QC 注解（不是 SDC）：
+  - `#@@ SOURCE <path>` / `#@@ MISSING-SOURCE <path>` — source 链与缺失文件
+  - `#@@ ERROR <file>:<line> :: <msg>` — 求值失败的命令（必须处理）
+  - `#@@ ASSUME <var> = <value> :: <reason>` — 生成器不得已定的值，footer 汇总
+  - `#@@ STUB <cmd> = <count>@<first use>` — 被 stub 的后端命令使用次数
+
+### 关于 ASSUME
+
+任何**本工程/tool 从未 set 的变量**都会被自动检测并以
+`__UNSET_<name>__` 占位 + 一条 ASSUME 记录——绝不会静默变成貌似合理的数字。
+footer 按"缺文件"与"没 set"分类，一眼看出要补哪里。
+
+## 校验器检查项（`sdc_qc.py`）
+
+| # | 检查 | 判定 |
+|---|------|------|
+| 1 | 残留变量 `$\{var}` | FAIL |
+| 2 | 残留裸 `set <var>` | FAIL |
+| 3 | 选项空值（`-from` 无值/`-to` 被吞） | FAIL |
+| 4 | 负数周期/uncertainty/delay | FAIL/WARN |
+| 5 | `set_case_analysis` 非 0/1（如 `static`） | FAIL |
+| 6 | 每条命令 `info complete` 可解析 | FAIL |
+| 7 | 自定义 bug 表（--patterns） | 自定 |
+| 8 | 出处注释完整性 | WARN |
+
+负数 uncertainty 是重点：`set_clock_uncertainty -setup -19.858 ...` 这种
+表达式算出来的负值，工具不会报错，但时序精度已被污染——校验器直接标 FAIL。
+
+## 组件
+
+```
+scripts/
+  sdc_eval_expand.tcl       # 求值展开器（主入口）
+  sdc_tool_stub.tcl         # 工具命令 stub（get_pins/get_clocks/all_clocks...）
+  sdc_profile.example.tcl   # profile 模板（flow 输入 + 缺失 proc 补丁）
+  sdc_qc.py                 # 质量校验器
+references/
+  SKILL.md                  # 作为 OpenCode skill 使用的完整工作流说明
+```
+
+## 已知 bug 模式（本项目实战发现）
+
+| 位置 | 现象 | 说明 |
+|------|------|------|
+| `func.tcl:24` | `1000/300` 整数除法 = 3 | Tcl `expr` 只有除法符，无浮点除法→周期错 |
+| `case.tcl` | 5 处 `set_case_analysis static` | `static` 是 stale RTL hook，非法值 |
+| `timing_excep.tcl:154` | `(105M_period/2 - 35M_period)` = **-19.858** | 表达式本身为负，工具不报错 |
+| `i2s.slave.cons.tcl:136` | `$commond` 拼写错（应为 `$command`） | 条件永不成立 |
+| `IO_constraint.tcl:74-75` | i2s master/slave source 被注释 | 当前流程根本不引入 i2s 约束 |
+
+## 许可
+
+内部使用。本仓库不含任何项目的原始约束数据。
